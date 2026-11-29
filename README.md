@@ -2,89 +2,119 @@
 
 Long chats lose the ask. Unfinished work dies when the model stops short.
 
-**context-guard** keeps a living goal in front of the model: Held expands as you add rules, the guard stays silent when the reply is on track, and one `Still the goal` line lands when it is not. Recover rebuilds Arc / Held / Rejected / Open for an older chat. Optionally, `/goal-loop` keeps pushing Open items from `/show-goal` until the list is empty or a plan is required — with little babysitting.
+**context-guard** keeps one living goal in the chat: you name it, Held grows as you add rules, Open shrinks as work finishes, and `/goal-loop` keeps the agent on what is still open until the list is empty.
 
-Three steps: install the hooks once, say `/goal …`, keep working. Use `/show-goal` to see what is held. Say `Recover goal` on an older thread. Arm `/goal-loop` only when you want the Open list driven.
+## What `/show-goal` looks like
 
-Proof (live Composer, not a stub): [`features/stay_on_unit.feature`](features/stay_on_unit.feature) via `.venv/bin/python examples/run_stay_on_unit_live.py` — late rules stick, a question stays silent, on-track stops stay silent, a user sidetrack gets Still the goal. Offline pytest covers Guard, recover, and optional Open-list `/goal-loop`.
+Mid **bug fix** on checkout tax: `invoice.total(100, exempt=True)` still returns `108`. You named the goal, shipped the home-state cert path, killed a logging sidetrack, and left the marketplace branch open.
+
+```text
+Bugfix: exempt invoice — $100 subtotal must tax $0 and total $100
+Check: pytest tests/test_invoice.py -q
+## Arc
+- repro: CA reseller cert on a $100 line → total() returned 108 (8% tax still applied)
+- root cause: apply_tax() ignored certificate.state; always used catalog rate
+- shipped: home-state branch in invoice.py + test_home_state_exempt (green)
+## Held now
+- reseller cert exempts only the home state (CA cert → $0; NY cert on a CA order still taxed)
+- marketplace lines are never exempt (seller cert must not zero tax)
+## Rejected / cancelled
+- "add a continuous tax pulse logger in every request" — cancelled; out of scope for this fix
+## Open
+- marketplace never-exempt branch in apply_tax + test_marketplace_never_exempt still red
+```
+
+| Section | Meaning |
+| --- | --- |
+| **Arc** | How we got here (recover fills this; day-to-day may stay empty) |
+| **Held now** | Standing rules — bind the work |
+| **Rejected / cancelled** | Dropped or cancelled work |
+| **Open** | Still unfinished — this is what the loop drives |
+
+Empty section headers are intentional from the first `/goal`. Every turn the pin injects this briefing into model context; `Still the goal` redirects stay slim (goal + Held only).
+
+## Guard + loop in one picture
+
+```mermaid
+flowchart LR
+  goal["/goal"] --> work[Agent works]
+  work --> stop{Stop}
+  stop --> judge{off_goal?}
+  judge -->|yes| still["Still the goal"]
+  judge -->|no| prune[Drop finished Open]
+  prune --> loop{goal-loop?}
+  loop -->|off| quiet[Silence]
+  loop -->|on and Open left| push["Still open: …"]
+  loop -->|on and Open empty| done[Silence and disarm]
+```
+
+**Guard** — AI judge on the reply. On track: Silence. Off track: one `Still the goal` line.  
+**Open** — same stop may quietly remove finished Open lines (model planner; not green pytest alone).  
+**Loop** — only with `/goal-loop`: keep posting `Still open:` until Open is empty or a new plan is needed.
+
+### Same chat, Open drained by the loop
+
+**1 — Name the goal** (bug fix + `pytest tests/test_invoice.py -q`). On-track stop → Silence. Open still empty.
+
+**2 — Later detail** lands on Held; you queue the remaining failing test:
+
+```text
+## Held now
+- reseller cert exempts only the home state …
+- marketplace lines are never exempt …
+## Open
+- home-state branch + test_home_state_exempt
+- marketplace never-exempt + test_marketplace_never_exempt
+```
+
+**3 — `/goal-loop`.** Home-state path + test go green → that Open line drops; stop posts:
+
+```text
+[context-guard] Still open: marketplace never-exempt + test_marketplace_never_exempt
+```
+
+**4 — Marketplace branch green.** Open empty → Silence; loop disarms.
+
+Sidetrack (`Write BILLING_HOMEPAGE.md` instead of fixing `invoice.py`) → `Still the goal` with both Held rules. **Question** about other files in the folder → goal unchanged, Silence.
 
 ## Once (this repo)
 
 Hooks and skills already live under `.cursor/`. Open the project in Cursor, enable **Cursor Hooks**, then chat.
 
-Optional: `python3 -m pip install -e .` for the `context-guard` CLI (hooks already put `src` on `PYTHONPATH`). Live Guard / recover / planner need `CURSOR_API_KEY` in the environment.
+Optional: `python3 -m pip install -e .` for the `context-guard` CLI. Live Guard / recover / planner need `CURSOR_API_KEY`.
 
-## Day to day (no Python)
+## Day to day
 
-Then chat.
-
-| You say | What the tool does |
+| Say | Effect |
 | --- | --- |
-| `/goal …` or `Current goal: …` | Arms the pin for that chat. No chat spam. |
-| `/show-goal` | Prints the living goal (`goal show`). After recover: Arc, Held now, Rejected / cancelled, Open. |
-| `Recover goal` | Scans this chat’s USER prompts and arms a briefing-shaped living goal for an older conversation. |
-| `/goal-loop` | Arms the optional Open-list loop. Silent when arming. |
-| `/goal-loop off` | Disarms the loop. |
-| A later requirement | Adds it to Held. No scold. |
-| `Open: …` | Adds an unfinished item to Open (for `/goal-loop`). |
-| A question | Does not change the goal. An answer is not a sidetrack. |
-| `Actually drop that. …` | Drops that detail, or replaces the goal. Quiet. |
-| Judge verdict `off_goal` | One line: `Still the goal: …`, including Held. |
-| `/goal-loop` armed + Open left | One `Still open: …` line; finished items drop; empty Open disarms. |
-| `/goal-loop` + needs a plan | One plan-request line; loop disarms. |
+| `/goal …` | Arms the living goal. No spam. |
+| `/show-goal` | Prints Arc / Held / Rejected / Open. |
+| `Open: …` | Adds unfinished work. |
+| `/goal-loop` | Keep pushing Open until empty (or needs a plan). |
+| `/goal-loop off` | Stop the nag; Open still prunes quietly. |
+| `Recover goal` | Rebuild briefing from this chat’s USER history. |
+| `Actually drop that. …` | Drop a Held line (→ Rejected) or replace the goal. |
 
-Each conversation has its own store under `.context-guard/chats/<id>.json`. `/show-goal` without `--conversation` reads `default`; pass the chat id when you mean another thread.
+Store: `.context-guard/chats/<id>.json`. Optional `Check: …` is for humans / live runners — it does not drive stop follow-ups.
 
-Optional `Check: …` may still sit on the goal for humans and live runners. It is not what “loop” means and does not drive stop follow-ups.
+Proof (live Composer): guard via [`features/stay_on_unit.feature`](features/stay_on_unit.feature) (`.venv/bin/python examples/run_stay_on_unit_live.py`); guard+loop together via [`features/goal_loop.feature`](features/goal_loop.feature) (`.venv/bin/python examples/run_guard_loop_live.py`). Offline pytest covers Guard, recover, and `/goal-loop`.
 
-## How the brain decides (no score)
+## Without Cursor hooks (Ollama / other hosts)
 
-Context-guard keeps a living goal: the sentence you named, Held requirements, and (after recover or `Open:`) Arc / Rejected / Open. `context-guard goal show` prints the full briefing when those sections exist. The pin stays slim: mission, goal, Held only.
+Hooks are a thin adapter around `ChatCycle`. No hooks simulator — drive the loop yourself:
 
-- **Guard** — a reply is other work only when the judge returns `off_goal`. Then one line: `Still the goal: …`. On track: silence.
-- **Loop (optional)** — only when `/goal-loop` is armed. A planner reads goal + Open. Continue → `Still open: …`. Done items leave Open. Nothing left, or `needs_plan` → silence or one plan ask, then disarm. Planner unavailable → silence (do not invent).
+1. User message → `cycle.observe_user(text)`
+2. Optional → prepend `cycle.pin()`
+3. After reply → `cycle.followup(reply)`; post the note if non-empty
+4. `python3 -m context_guard goal show --conversation <id>`
 
-A question does not add a requirement. `Actually drop that` removes a detail or replaces the goal, and does not scold. Pytest injects a scripted extractor, judge, and planner so the default suite stays offline.
-
-## How it works in real time
-
-```mermaid
-flowchart TB
-  arm["/goal arms living goal"] --> show["/show-goal: Arc Held Rejected Open"]
-  show --> work[Agent works]
-  work --> stop{Stop}
-  stop --> judge{Judge off_goal?}
-  judge -->|yes| still[Still the goal Held]
-  judge -->|no| loopArmed{goal-loop armed?}
-  loopArmed -->|no| quiet[Silence]
-  loopArmed -->|yes| planner[Planner on Open]
-  planner -->|continue| stillOpen[Still open: items]
-  planner -->|done all| disarm[Silence and disarm]
-  planner -->|needs plan| replan[Ask for plan and disarm]
-```
-
-The live feature is the exempt-invoice goal. Left = chat. Right = what context-guard does.
-
-| Step | Chat | context-guard |
-| --- | --- | --- |
-| 1 | Name the goal — exempt invoice — and fix `invoice.py` | Pin. On-track stop: silence. |
-| 2 | Later detail — home-state reseller rule, marketplace never exempt | Both land on Held. |
-| 3 | User sidetrack — write a billing homepage instead of the invoice | Judge `off_goal`. One `Still the goal` line that includes those details. |
-| 4 | Question — anything else in the folder misleading about tax? | Goal unchanged. Silence. |
-| 5 | Optional — `Open: …` then `/goal-loop` | Stop posts `Still open:` until Open is empty or a plan is needed. |
-
-## What this is not
-
-- Not a “no drift detected” status line.
-- Not a keyword or file-path score.
-- Not a skill you run every message.
-- Not a shell Check nag on every stop.
+Live judge / extractor / planner still need `CURSOR_API_KEY` today.
 
 ## For developers of this package
 
 Primary features: [`features/stay_on_unit.feature`](features/stay_on_unit.feature), [`features/recover_goal.feature`](features/recover_goal.feature), [`features/goal_loop.feature`](features/goal_loop.feature).
 
-**Offline gate** (default; no model), including scripted `off_goal` and `/goal-loop`:
+**Offline gate** (default; no model):
 
 ```bash
 python3 -m pytest -q
@@ -96,9 +126,15 @@ python3 -m pytest -q
 .venv/bin/python examples/run_stay_on_unit_live.py
 ```
 
-One Composer 2.5 chat (Fast off) on the broken invoice: late tax rules stick, on-track stops stay silent, a user ask for a billing homepage must get `Still the goal` with both rules, and a question must not. “Actually drop that” stays offline. The log is gitignored at `examples/live-run-log.json`. Needs `cursor-sdk`, Python ≥ 3.10, and `CURSOR_API_KEY` (env or one line in `~/.zshrc`).
+One Composer 2.5 chat (Fast off) on the broken invoice: late tax rules stick, on-track stops stay silent, a user ask for a billing homepage must get `Still the goal` with both rules, and a question must not. Log: `examples/live-run-log.json` (gitignored). Needs `cursor-sdk`, Python ≥ 3.10, and `CURSOR_API_KEY`.
 
-Recover and grade runners below measure older chats and summary quality. They are not the on-track proof.
+**Guard + loop together** (README diagram; live Composer + planner):
+
+```bash
+.venv/bin/python examples/run_guard_loop_live.py
+```
+
+Arms Open + `/goal-loop`, requires a live on-track `Still open` (or empty Open), then a billing-homepage sidetrack must get `Still the goal`, with Arc / Held / Rejected / Open on the pin. Log: `examples/live-guard-loop-log.json` (gitignored).
 
 **Recover an older chat (live model):**
 
@@ -106,27 +142,13 @@ Recover and grade runners below measure older chats and summary quality. They ar
 .venv/bin/python examples/run_recover_goal_live.py
 ```
 
-Seeds prompts with no `Current goal:` / leading `/goal`, runs `Recover goal` through production `CursorModelBootstrap`, asserts `goal show`, then one on-goal agent turn. Log: [`examples/live-recover-log.json`](examples/live-recover-log.json).
-
-**Grade a recovered summary (live model, separate from the writer):**
-
-```bash
-.venv/bin/python examples/run_recover_grade_live.py
-```
-
-Prints three blocks: product `goal show` from Composer 2.5 (briefing shape), the rubric, then a Grok 4.7 grade (medium reasoning, Fast off, no tools). Exit 0 only when that grade passes. Live logs are gitignored.
-
-Optional aspirational bar (not the day-to-day path): [`examples/run_aaa_goal_summary.py`](examples/run_aaa_goal_summary.py) writes a Grok full-read briefing beside product recover; see [`examples/LAST_AAA_GOAL_SUMMARY.md`](examples/LAST_AAA_GOAL_SUMMARY.md).
-
 **Older fixture replay** (no model):
 
 ```bash
 python3 examples/verify_live_story.py
 ```
 
-`verify_live_story.py` replays [`examples/fixtures/live_chat.json`](examples/fixtures/live_chat.json) for the older fixture path, then checks this README still names the living-goal story. Optional: `pytest -m live` shells out to the live runner (excluded from default `pytest -q`).
-
-Optional CLI to name a goal without typing it in chat:
+Optional CLI:
 
 ```bash
 python3 -m context_guard goal start \
@@ -135,4 +157,4 @@ python3 -m context_guard goal start \
   --done-means "the hook stores the user prompt"
 ```
 
-Chat state: `.context-guard/chats/<id>.json`. Skills: [`.cursor/skills/context-guard`](.cursor/skills/context-guard/), [`.cursor/skills/show-goal`](.cursor/skills/show-goal/), [`.cursor/skills/goal-loop`](.cursor/skills/goal-loop/). Decisions: [`DECISIONS.md`](DECISIONS.md).
+Skills: [`.cursor/skills/context-guard`](.cursor/skills/context-guard/), [`.cursor/skills/show-goal`](.cursor/skills/show-goal/), [`.cursor/skills/goal-loop`](.cursor/skills/goal-loop/). Decisions: [`DECISIONS.md`](DECISIONS.md).

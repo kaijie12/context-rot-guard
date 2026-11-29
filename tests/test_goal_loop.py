@@ -38,9 +38,24 @@ def test_feature_file_names_the_optional_loop() -> None:
     assert "Feature: Optional goal loop" in text
     assert "/goal-loop" in text
     assert "Still open" in text
+    assert "run_guard_loop_live.py" in text
+    assert "Still the goal" in text
 
 
-def test_unarmed_stop_does_not_run_the_open_list_loop() -> None:
+def test_unarmed_stop_prunes_open_without_still_open() -> None:
+    planner = ScriptedPlanner(done_items=[HOME])
+    cycle = _cycle(planner)
+    cycle.start_goal(GOAL)
+    cycle.observe_user("Open: %s" % HOME)
+    cycle.observe_user("Open: %s" % MARKET)
+    note = cycle.followup(ON_GOAL) or ""
+    assert note == ""
+    assert "Still open" not in note
+    assert len(planner.calls) == 1
+    assert list((cycle.goal or {}).get("open") or []) == [MARKET]
+
+
+def test_unarmed_stop_without_done_keeps_open_and_stays_silent() -> None:
     planner = ScriptedPlanner()
     cycle = _cycle(planner)
     cycle.start_goal(GOAL)
@@ -48,7 +63,8 @@ def test_unarmed_stop_does_not_run_the_open_list_loop() -> None:
     cycle.observe_user("Open: %s" % MARKET)
     note = cycle.followup(ON_GOAL) or ""
     assert "Still open" not in note
-    assert planner.calls == []
+    assert len(planner.calls) == 1
+    assert list((cycle.goal or {}).get("open") or []) == [HOME, MARKET]
 
 
 def test_user_arms_the_loop_without_a_chat_message() -> None:

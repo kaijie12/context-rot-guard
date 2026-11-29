@@ -36,7 +36,13 @@ def test_hook_slash_goal_detail_check_and_stop_are_silent(tmp_path: Path) -> Non
         judge=judge,
         extractor=extractor,
     )
-    assert armed == {}
+    armed_pin = armed.get("additional_context") or ""
+    assert "followup_message" not in armed
+    assert "## Arc" in armed_pin
+    assert "## Held now" in armed_pin
+    assert "## Rejected / cancelled" in armed_pin
+    assert "## Open" in armed_pin
+    assert GOAL in armed_pin
 
     cycle = ChatCycle.load(chat_path(tmp_path, CID), CID)
     shown = cycle.show()
@@ -53,7 +59,10 @@ def test_hook_slash_goal_detail_check_and_stop_are_silent(tmp_path: Path) -> Non
         judge=judge,
         extractor=extractor,
     )
-    assert detail == {}
+    detail_pin = detail.get("additional_context") or ""
+    assert "followup_message" not in detail
+    assert "## Arc" in detail_pin
+    assert HOME in detail_pin
     cycle = ChatCycle.load(chat_path(tmp_path, CID), CID)
     assert HOME in cycle.show()
 
@@ -70,6 +79,7 @@ def test_hook_slash_goal_detail_check_and_stop_are_silent(tmp_path: Path) -> Non
         extractor=extractor,
     )
     assert "followup_message" not in pin
+    assert "## Arc" in (pin.get("additional_context") or "")
     assert GOAL in (pin.get("additional_context") or "")
     assert HOME in (pin.get("additional_context") or "")
 

@@ -45,6 +45,33 @@ def test_recover_arms_from_scripted_bootstrap() -> None:
     assert any(event.get("action") == "goal_recovered" for event in cycle.events)
 
 
+def test_recover_normalizes_invisible_held_to_one_correction() -> None:
+    weak = (
+        "Almost invisible: silent when the named check is green; "
+        "flag, realign, inform, and log when the check is open or red"
+    )
+    cycle = ChatCycle(
+        "recover-silent",
+        bootstrap=ScriptedBootstrap(
+            "Keep every chat on a living goal",
+            "",
+            [weak, HOME],
+        ),
+    )
+    cycle.prompts.extend(
+        [
+            "/goal almost invisible. flag for rot and realign the chat when necessary",
+            "Recover for existing chats from the full USER history.",
+        ]
+    )
+    assert cycle.recover_from_prompts()
+    shown = cycle.show()
+    assert "one correction" in shown.lower()
+    assert "silent when the named check is green" in shown.lower()
+    assert weak not in shown
+    assert HOME in shown
+
+
 def test_recover_keeps_later_details_when_a_slash_goal_exists() -> None:
     cycle = ChatCycle(
         "recover-details",
@@ -109,7 +136,9 @@ def test_hook_recover_then_green_stop_is_silent(tmp_path: Path) -> None:
         judge=ScriptedJudge("on_goal"),
         bootstrap=boot,
     )
-    assert out == {}
+    pin = out.get("additional_context") or ""
+    assert "## Arc" in pin
+    assert GOAL in pin
     shown = ChatCycle.load(path, cid).show()
     assert GOAL in shown
     assert HOME in shown
@@ -213,19 +242,27 @@ def test_show_renders_briefing_sections_after_recover() -> None:
     assert "mid-chat pulse" in shown
     pin = cycle.pin() or ""
     assert HOME in pin
-    assert "## Arc" not in pin
-    assert "## Rejected" not in pin
+    assert "## Arc" in pin
+    assert "## Rejected / cancelled" in pin
+    assert "## Open" in pin
 
 
-def test_fresh_goal_show_stays_flat_without_briefing_sections() -> None:
+def test_fresh_goal_show_uses_briefing_sections() -> None:
     cycle = ChatCycle("fresh-show")
     cycle.start_goal(GOAL, check=CHECK)
     cycle._add_detail(HOME)
     shown = cycle.show()
-    assert "## Arc" not in shown
-    assert "## Held now" not in shown
     assert shown.startswith(GOAL)
+    assert "## Arc" in shown
+    assert "## Held now" in shown
+    assert "## Rejected / cancelled" in shown
+    assert "## Open" in shown
     assert "- %s" % HOME in shown
+    # Pin carries the same briefing every turn.
+    pin = cycle.pin() or ""
+    assert "## Arc" in pin
+    assert "## Held now" in pin
+    assert HOME in pin
 
 
 def test_unarmed_followup_stays_silent_when_briefing_sections_exist() -> None:

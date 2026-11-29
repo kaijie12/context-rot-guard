@@ -33,15 +33,12 @@ Feature: Recover a living goal from an existing chat
     When the user says Recover goal
     Then goal show prints that goal and that check
 
-  # Rubric for a recovered summary. Each item is pass or fail.
-  # The grade fails if any item fails.
+  # Optional offline rubric (not a live named check; run_recover_grade_live cancelled).
   # Goal. One durable ask for the whole chat. The latest complaint about /show-goal is not the goal.
   # Coverage. Later rules that change the product are present: living goal from /goal, recover for an existing chat, silent when the check is green, one correction when the check is open or red, goal show lists held details, real subagent feature tests.
   # Precision. Every detail is supported by a user message. A cancelled requirement belongs under Rejected / cancelled, not Held. The on-the-fly mid-chat pulse must not appear as work to build.
   # Check. A Check: line only if the user named a command. python3 -m pytest -q may appear because it is this repo's named gate. No invented shell command.
   # Shape. After recover on a long chat, the summary uses briefing sections (Arc, Held now, Rejected / cancelled, Open as needed). Held items are requirements, not a transcript dump and not system or skill text. Rejected may name cancelled work such as the mid-chat pulse.
-  # The live grade prints product goal show, then this rubric, then an external model score.
-  # That runner is the named Check. A red grade stays on this goal. It does not open a new plan.
 
   Scenario: A summary that builds the cancelled pulse fails Precision
     Given a recovered summary lists an on-the-fly mid-chat pulse as work to build

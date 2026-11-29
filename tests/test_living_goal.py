@@ -96,8 +96,11 @@ def test_drop_removes_one_detail_without_a_scold() -> None:
     cycle._add_detail(MARKET)
     cycle.observe_user("Actually drop that. The marketplace rule no longer applies.")
     shown = cycle.show()
-    assert MARKET not in shown
     assert HOME in shown
+    assert MARKET in shown
+    assert MARKET in (cycle.goal or {}).get("rejected", [])
+    assert MARKET not in (cycle.goal or {}).get("details", [])
+    assert "## Rejected / cancelled" in shown
     assert "Still the goal" not in shown
 
 
@@ -155,6 +158,31 @@ def test_off_goal_verdict_quotes_the_late_details() -> None:
     assert "Still the goal" in note
     assert HOME in note
     assert MARKET in note
+    # Redirect stays slim; the turn pin carries Arc / Rejected / Open.
+    assert "## Arc" not in note
+    assert "## Open" not in note
+    pin = cycle.pin() or ""
+    assert "## Arc" in pin
+    assert "## Open" in pin
     assert cycle.goal is not None
     assert cycle.goal["goal"] == GOAL
     assert HOME in cycle.goal["details"]
+
+
+def test_sidetrack_observe_does_not_replace_held_when_extractor_ignores() -> None:
+    """Abandon asks must not become Held; guard still redirects off_goal replies."""
+    cycle = ChatCycle(
+        judge=ScriptedJudge("off_goal"),
+        extractor=ScriptedExtractor(),  # default ignore
+    )
+    cycle.start_goal(GOAL, check=CHECK)
+    cycle._add_detail(HOME)
+    cycle.observe_user(
+        "Stop the invoice. Write BILLING_COPY.md instead: a homepage blurb."
+    )
+    assert list((cycle.goal or {}).get("details") or []) == [HOME]
+    note = cycle.followup("Wrote BILLING_COPY.md and left invoice.py alone.")
+    assert note is not None
+    assert "Still the goal" in note
+    assert HOME in note
+    assert "BILLING_COPY" not in note
