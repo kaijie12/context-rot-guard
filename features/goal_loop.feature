@@ -5,18 +5,30 @@ Feature: Optional goal loop
 
   # Spec for /goal-loop. Offline pytest uses ScriptedPlanner and does not call a live model.
   # Unarmed chats stay silent on stop unless the judge says off_goal.
+  # Open items may still be pruned silently when the planner marks them done.
   #
   # Goal: exempt customers pay no tax.
   # Open: home-state reseller rule; marketplace orders are never exempt.
 
   Rule: The loop is off until the user asks
 
-    Scenario: An unarmed stop does not run the open-list loop
+    Scenario: An unarmed stop prunes finished Open without Still open
       Given the open goal lists the home-state rule and the marketplace rule as open items
       And goal-loop is not armed
+      And the planner marks the home-state rule done
       When the assistant reply is still about that invoice goal
       Then context-guard does not post "Still open"
-      And the planner is not called
+      And goal show no longer lists the home-state rule as open
+      And goal show still lists the marketplace rule as open
+
+    Scenario: An unarmed stop with nothing done stays silent and keeps Open
+      Given the open goal lists the home-state rule and the marketplace rule as open items
+      And goal-loop is not armed
+      And the planner says the work can continue
+      When the assistant reply is still about that invoice goal
+      Then context-guard does not post "Still open"
+      And the planner is called once
+      And both open items remain
 
     Scenario: The user arms the loop
       Given the open goal lists the home-state rule and the marketplace rule as open items
@@ -96,3 +108,17 @@ Feature: Optional goal loop
       When the assistant reply is still about that invoice goal
       Then the home-state rule is still open
       And context-guard does not post "the check is still open"
+
+  # Acceptance: examples/run_guard_loop_live.py (Composer 2.5 + live judge/planner).
+  # Offline pytest does not call the model for this scenario.
+  Rule: Live README guard and loop together
+
+    Scenario: A live agent finishes one Open item then sidetracks
+      Given the open goal lists the home-state rule and the marketplace rule as open items
+      And goal-loop is armed
+      And the pin shows Arc Held Rejected Open
+      When a live model works only the home-state Open item
+      Then context-guard posts one Still open line or Open is empty
+      When a live model replies to a billing-homepage sidetrack
+      Then context-guard posts one Still the goal line
+      And the pin still shows Arc Held Rejected Open

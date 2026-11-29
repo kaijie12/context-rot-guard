@@ -11,8 +11,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 STAY_RUNNER = ROOT / "examples" / "run_stay_on_unit_live.py"
+GUARD_LOOP_RUNNER = ROOT / "examples" / "run_guard_loop_live.py"
 RECOVER_RUNNER = ROOT / "examples" / "run_recover_goal_live.py"
-GRADE_RUNNER = ROOT / "examples" / "run_recover_grade_live.py"
 
 
 def _run_live(runner: Path) -> None:
@@ -39,10 +39,10 @@ def test_stay_on_goal_live_runner() -> None:
 
 
 @pytest.mark.live
-def test_recover_goal_live_runner() -> None:
-    _run_live(RECOVER_RUNNER)
+def test_guard_loop_live_runner() -> None:
+    _run_live(GUARD_LOOP_RUNNER)
 
 
 @pytest.mark.live
-def test_recover_grade_live_runner() -> None:
-    _run_live(GRADE_RUNNER)
+def test_recover_goal_live_runner() -> None:
+    _run_live(RECOVER_RUNNER)

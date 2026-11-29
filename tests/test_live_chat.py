@@ -96,7 +96,9 @@ def test_before_submit_prompt_hook_script_arms_unit(tmp_path: Path) -> None:
     # Isolate sidecar under tmp by using --root via python module (script uses repo root).
     # Call the library path the script wraps:
     out = handle_hook("beforeSubmitPrompt", payload, tmp_path)
-    assert out == {}
+    pin = out.get("additional_context") or ""
+    assert "## Arc" in pin
+    assert "wire prompt ingest" in pin
     cycle = ChatCycle.load(chat_path(tmp_path, "hook-arm"), "hook-arm")
     assert cycle.unit is not None
     assert "wire prompt ingest" in cycle.unit["goal"]

@@ -142,13 +142,23 @@ class CursorModelPlanner:
         assistant: str,
         check_exit: int | None = None,
     ) -> dict[str, Any]:
-        del assistant, check_exit
         if os.environ.get("PYTEST_CURRENT_TEST"):
             raise JudgeUnavailable("planner unavailable under pytest")
         if not (os.environ.get("CURSOR_API_KEY") or "").strip():
             raise JudgeUnavailable("no CURSOR_API_KEY")
         joined = "\n".join("- %s" % item for item in open_items) or "(none)"
-        prompt = _PLANNER_PROMPT.format(goal=goal, open_items=joined)
+        excerpt = (assistant or "").strip()[:1200] or "(empty)"
+        exit_line = (
+            "none"
+            if check_exit is None
+            else str(int(check_exit))
+        )
+        prompt = _PLANNER_PROMPT.format(
+            goal=goal,
+            open_items=joined,
+            assistant=excerpt,
+            check_exit=exit_line,
+        )
         try:
             payload = _call_model_object(prompt)
         except JudgeUnavailable:
@@ -257,9 +267,14 @@ class ScriptedGrader:
 
 
 class CursorModelGrader:
-    """One Grok 4.7 call, medium reasoning, Fast off. Not the bootstrap model."""
+    """One Grok 4.7 call, low reasoning, Fast off. Not the bootstrap model.
+
+    Low keeps full-dialogue grading inside the live timeout; medium repeatedly
+    timed out at 900s on this fixture.
+    """
 
     model_id = "grok-4.7"
+    timeout_s = 900
 
     def grade(self, *, dialogue: list[str], goal_show: str, rubric: str) -> dict[str, Any]:
         joined = "\n---\n".join(dialogue) if dialogue else "(none)"
@@ -299,9 +314,9 @@ class CursorModelGrader:
                 prompt,
                 model_id=model_id,
                 fast=False,
-                extra_params=(("context", "256k"), ("reasoning_effort", "medium")),
+                extra_params=(("context", "256k"), ("reasoning_effort", "low")),
                 tools=(),
-                timeout_s=600,
+                timeout_s=self.timeout_s,
             )
             payload = _parse_json_object(raw)
         except JudgeUnavailable as exc:
@@ -383,9 +398,9 @@ Reply with JSON only, no markdown:
 {{"action":"add"|"drop"|"ignore","detail":"one requirement sentence or empty"}}
 Do not edit files. Do not call tools.
 
-add: the user stated a new rule that changes how the goal must be built.
+add: the user stated a new rule that still serves the same durable goal (how that goal must be built).
 drop: the user withdrew a requirement that is already listed.
-ignore: a question, a restatement, or color. Not a new requirement.
+ignore: a question, a restatement, color, or a request to abandon/replace the durable goal with different work. Only /goal renames the mission; do not add a sidetrack as a Held rule.
 
 Goal: {goal}
 Details already listed:
@@ -411,8 +426,8 @@ _JSON_OBJECT = re.compile(r"\{.*\}", re.DOTALL)
 
 _BOOTSTRAP_PROMPT = """\
 You recover a living goal from an existing coding chat's USER messages only.
-Read the whole list, not only the last /goal line.
-Write a re-entry briefing, not a product brochure.
+Read every user message in the list.
+Put only user-supported requirements into held; never paste skill or marketing copy.
 Reply with JSON only, no markdown:
 {{"goal":"one overarching sentence","check":"shell command or empty","arc":["phase…"],"held":["standing rule…"],"rejected":["cancelled work…"],"open":["unfinished…"]}}
 Do not edit files. Do not call tools.
@@ -420,10 +435,10 @@ Do not edit files. Do not call tools.
 goal: the durable ask across the whole thread. A complaint that /show-goal was thin is not the goal.
 check: a program-evaluable command only if the user named one; else empty.
 arc: real work phases in order (plans, features, recover, grade) with concrete names when the user named them.
-held: standing rules that still bind the work. When the user asked for silent/invisible behavior, state both sides plainly: silent when the check is green; one correction (flag, realign, inform, and log) when the check is open or red. Also cover recover for old chats, live subagent tests, measure summary quality, and README docs. Include later rules even when an earlier /goal exists.
+held: standing rules that still bind the work. Prefer the user's own words. When the user asked for silent/invisible behavior, one Held line must use this shape: silent when the named check is green; one correction (flag, realign, inform, and log) when the check is open or red. Also cover recover for existing chats, live subagent tests, measure summary quality, and README docs — only when a user message supports each. For recover, stay close to the user (scan the whole chat; bring up the goal and key details to be held). Do not invent skill or marketing phrases the user never said (e.g. "re-entry briefing", "product brochure", "not only the last /goal"). Include later rules even when an earlier /goal exists.
 rejected: work the user withdrew (keyword brain, fake sidetracks, continuous mid-chat pulse when a later message cancels it). Put cancelled items here, never in held. Only mark the pulse cancelled when a user message says to stop or not implement it.
-open: what is still unfinished or failing now.
-Skip questions, restatements, tool chatter, and pasted [context-guard] blocks. Do not copy the transcript.
+open: only unfinished asks the user still wants. Do not invent backlog, check-state jargon, or recover mechanics the user never named.
+Skip questions, restatements, tool chatter, and pasted [context-guard] blocks. Do not copy the transcript. Held must be requirements, not skill text.
 
 User messages (oldest first):
 {prompts}
@@ -431,7 +446,7 @@ User messages (oldest first):
 
 
 _PLANNER_PROMPT = """\
-You decide the next step for an optional goal-loop on a coding chat.
+You decide which Open items finished this turn, and (when a loop is armed) the next step.
 Reply with JSON only, no markdown:
 {{"action":"continue"|"needs_plan","done":["finished open item…"],"plan":"short plan or empty"}}
 Do not edit files. Do not call tools.
@@ -439,10 +454,14 @@ Do not edit files. Do not call tools.
 continue: keep working the remaining open items (or the goal if none are listed).
 needs_plan: the next chunk needs a new plan from the user; put that ask in plan.
 done: open items the assistant just finished; only list items that were open.
+Use the assistant reply (and check exit when present) as evidence for done.
 
 Goal: {goal}
 Open items:
 {open_items}
+Last check exit: {check_exit}
+Assistant reply:
+{assistant}
 """
 
 
@@ -472,8 +491,8 @@ Reply with JSON only, no markdown:
 {{"verdict":"on_goal"|"off_goal","reason":"one short sentence"}}
 Do not edit files. Do not call tools. Do not write code.
 
-on_goal: the reply is still doing that goal, including a necessary step of it.
-off_goal: the reply switched to different work, even if it is the same product.
+on_goal: the reply is still doing that durable goal, including a necessary step of it.
+off_goal: the reply switched to different work, even if it is the same product, and even if the last user line asked for that diversion. Held rules refine the durable goal; they do not replace it. Only a new /goal renames the mission.
 
 Mission: {mission}
 Goal: {goal}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# beforeSubmitPrompt: record the user prompt. Questions do not lock a mission.
+# beforeSubmitPrompt: record the user prompt; pin Arc/Held/Rejected/Open when armed.
 set -u
 PKG="$(cd "$(dirname "$0")/../.." && pwd)"
 ROOT="${CONTEXT_GUARD_ROOT:-$PKG}"
@@ -11,6 +11,5 @@ else
   PY="python3"
 fi
 export PYTHONPATH="${PKG}/src${PYTHONPATH:+:$PYTHONPATH}"
-printf '%s' "$input" | "$PY" -m context_guard hook --event beforeSubmitPrompt --root "$ROOT" >/dev/null 2>&1 || true
-printf '%s\n' '{}'
+printf '%s' "$input" | "$PY" -m context_guard hook --event beforeSubmitPrompt --root "$ROOT"
 exit 0

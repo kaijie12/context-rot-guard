@@ -18,7 +18,7 @@ From the repo root:
 python3 -m context_guard goal show
 ```
 
-Paste that stdout to the user unchanged. Fresh goals are a sentence, optional `Check:`, and `-` Held lines. After recover, expect Arc / Held now / Rejected / cancelled / Open. `No goal.` means nothing is stored for the default conversation.
+Paste that stdout to the user unchanged. Once a goal is armed, expect Arc / Held now / Rejected / cancelled / Open (headers stay even when a section is empty). `No goal.` means nothing is stored for the default conversation.
 
 If that prints `No goal.` and `.context-guard/chats/` has other files, run the same command with `--conversation` set to the filename stem of the newest file, and say which conversation that was. If the user names a conversation, use that id instead.
 

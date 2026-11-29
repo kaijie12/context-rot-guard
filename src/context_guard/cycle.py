@@ -2,7 +2,8 @@
 
 Investigate chats stay quiet. A mission or goal arms the pin. A follow-up is
 posted when the judge says the assistant left the open goal, or when an
-optional /goal-loop is armed and Open items still need work.
+optional /goal-loop is armed and Open items still need work. Finished Open
+items are pruned on every on-track stop (silent unless the loop is armed).
 
 Judgment:
   1. User text sets mission / goal (observe_user) — the coding model does not.
@@ -11,7 +12,8 @@ Judgment:
        off_goal      — one Still the goal redirect
        unavailable   — silence, log judge=unavailable
   3. User “Actually drop that. …” amends the goal — not a redirect.
-  4. Optional /goal-loop pushes Open items until empty or a plan is needed.
+  4. Open list: planner may drop finished items on every on-track stop.
+  5. Optional /goal-loop posts Still open / needs_plan on top of that prune.
 """
 
 from __future__ import annotations
@@ -268,6 +270,7 @@ class ChatCycle:
             detail = str(item or "").strip()
             if detail and detail not in details:
                 details.append(detail)
+        details = _normalize_held_silent_rule(details, texts)
         arc = _string_list(boot.get("arc"))
         rejected = _string_list(boot.get("rejected"))
         open_items = _string_list(boot.get("open"))
@@ -350,7 +353,11 @@ class ChatCycle:
         return "\n".join(lines)
 
     def show(self) -> str:
-        """The living goal the user can open, and the model is held to."""
+        """Briefing form once a goal is armed: Arc / Held / Rejected / Open.
+
+        Empty sections still get a header so every /goal chat keeps the same shape.
+        The pin injects this briefing every turn; stop redirects stay slim via `_held_show`.
+        """
         if not self.goal:
             return "No goal."
         goal_line = self.goal["goal"]
@@ -359,28 +366,21 @@ class ChatCycle:
         arc = list(self.goal.get("arc") or [])
         rejected = list(self.goal.get("rejected") or [])
         open_items = list(self.goal.get("open") or [])
-        # Fresh /goal chats keep the short form until recover fills briefing sections.
-        if not (arc or rejected or open_items):
-            return self._held_show()
         lines = [goal_line]
         if check:
             lines.append("Check: %s" % check)
-        if arc:
-            lines.append("## Arc")
-            for item in arc:
-                lines.append("- %s" % item)
-        if held:
-            lines.append("## Held now")
-            for item in held:
-                lines.append("- %s" % item)
-        if rejected:
-            lines.append("## Rejected / cancelled")
-            for item in rejected:
-                lines.append("- %s" % item)
-        if open_items:
-            lines.append("## Open")
-            for item in open_items:
-                lines.append("- %s" % item)
+        lines.append("## Arc")
+        for item in arc:
+            lines.append("- %s" % item)
+        lines.append("## Held now")
+        for item in held:
+            lines.append("- %s" % item)
+        lines.append("## Rejected / cancelled")
+        for item in rejected:
+            lines.append("- %s" % item)
+        lines.append("## Open")
+        for item in open_items:
+            lines.append("- %s" % item)
         return "\n".join(lines)
 
     def _apply_extraction(self, text: str) -> None:
@@ -415,15 +415,26 @@ class ChatCycle:
             return
         needle = detail.lower()
         kept = []
-        removed = False
+        removed_items: list[str] = []
         for item in self.goal.get("details") or []:
             if needle in item.lower() or item.lower() in needle:
-                removed = True
+                removed_items.append(item)
                 continue
             kept.append(item)
         self.goal["details"] = kept
-        if removed:
-            self.events.append({"action": "detail_dropped", "detail": detail})
+        if removed_items:
+            rejected = list(self.goal.get("rejected") or [])
+            for item in removed_items:
+                if item not in rejected:
+                    rejected.append(item)
+            self.goal["rejected"] = rejected
+            self.events.append(
+                {
+                    "action": "detail_dropped",
+                    "detail": detail,
+                    "rejected": list(removed_items),
+                }
+            )
 
     def _apply_drop(self, clause: str) -> None:
         if self.goal:
@@ -505,11 +516,8 @@ class ChatCycle:
             return None
         lines = ["[context-guard] Mission: %s" % self.mission]
         if self.goal:
-            lines.append("Goal: %s" % self.goal["goal"])
-            if self.goal.get("check"):
-                lines.append("Check: %s" % self.goal["check"])
-            for detail in self.goal.get("details") or []:
-                lines.append("- %s" % detail)
+            # Full Arc / Held / Rejected / Open so every turn sees the living goal.
+            lines.append(self.show())
             if self.goal.get("done_means"):
                 lines.append("Done when: %s" % self.goal["done_means"])
             lines.append("Verdict: %s" % self.verdict())
@@ -609,20 +617,28 @@ class ChatCycle:
             note = "[context-guard] Still the goal: %s. Continue only that." % shown
             explained["followup"] = note
             return note
-        note = self._loop_note(assistant or self.last_assistant)
+        text = assistant or self.last_assistant
+        planned = self._plan_open(text)
+        if not self.loop_armed:
+            return None
+        note = self._loop_message(planned)
         if note:
             explained["followup"] = note
             self.events.append({"action": "loop", "goal": self.goal["goal"], "note": note})
         return note
 
-    def _loop_note(self, assistant: str = "") -> str | None:
-        """Optional /goal-loop: push Open items, or ask for a plan. Not the shell Check."""
-        if not self.goal or not self.loop_armed:
+    def _plan_open(self, assistant: str = "") -> dict[str, Any] | None:
+        """Call the planner when Open is non-empty or /goal-loop is armed; apply done.
+
+        Unarmed chats prune silently. Messaging is left to `_loop_message`.
+        """
+        if not self.goal:
             return None
-        # Arming `/goal-loop` posts nothing; wait for a real assistant turn.
         if not (assistant or "").strip():
             return None
         open_items = list(self.goal.get("open") or [])
+        if not open_items and not self.loop_armed:
+            return None
         check_exit: int | None = None
         if self.checks:
             check_exit = int(self.checks[-1].get("exit_code"))
@@ -635,20 +651,36 @@ class ChatCycle:
             )
         except JudgeUnavailable:
             return None
-        action = str((planned or {}).get("action") or "")
-        done = [str(item).strip() for item in (planned or {}).get("done") or [] if str(item).strip()]
+        done = [
+            str(item).strip()
+            for item in (planned or {}).get("done") or []
+            if str(item).strip()
+        ]
         if done:
             remaining = []
             for item in open_items:
-                if any(item == finished or finished in item or item in finished for finished in done):
+                if any(
+                    item == finished or finished in item or item in finished
+                    for finished in done
+                ):
                     continue
                 remaining.append(item)
             self.goal["open"] = remaining
-            open_items = remaining
-            self.events.append({"action": "open_done", "done": list(done), "open": list(open_items)})
+            self.events.append(
+                {"action": "open_done", "done": list(done), "open": list(remaining)}
+            )
+        return planned if isinstance(planned, dict) else None
+
+    def _loop_message(self, planned: dict[str, Any] | None) -> str | None:
+        """Optional /goal-loop chat lines. Not the shell Check. Prune already applied."""
+        if not self.goal or not self.loop_armed or planned is None:
+            return None
+        action = str(planned.get("action") or "")
+        done = [str(item).strip() for item in planned.get("done") or [] if str(item).strip()]
+        open_items = list(self.goal.get("open") or [])
         if action == "needs_plan":
             self.loop_armed = False
-            plan = str((planned or {}).get("plan") or "").strip()
+            plan = str(planned.get("plan") or "").strip()
             if plan:
                 return "[context-guard] This chunk needs a plan: %s" % plan
             return "[context-guard] This chunk needs a plan."
@@ -679,6 +711,11 @@ _CANCEL_PULSE = (
     "Do not implement it; leave the repo as it was before that request."
 )
 
+_SILENT_CORRECTION_HELD = (
+    "Silent when the named check is green; one correction "
+    "(flag, realign, inform, and log) when the check is open or red"
+)
+
 
 def _string_list(raw: Any) -> list[str]:
     out: list[str] = []
@@ -688,6 +725,36 @@ def _string_list(raw: Any) -> list[str]:
         text = str(item or "").strip()
         if text and text not in out:
             out.append(text)
+    return out
+
+
+def _normalize_held_silent_rule(details: list[str], prompts: list[str]) -> list[str]:
+    """Keep Coverage wording when the user asked for invisible + flag/realign."""
+    joined = "\n".join(prompts).lower()
+    wants = ("invisible" in joined or "almost invisible" in joined) and (
+        "flag" in joined or "realign" in joined
+    )
+    if not wants:
+        return list(details)
+    out: list[str] = []
+    replaced = False
+    for item in details:
+        lower = item.lower()
+        looks_silent = "silent" in lower or "invisible" in lower
+        looks_check = (
+            "green" in lower
+            or "check is open" in lower
+            or "open or red" in lower
+            or ("flag" in lower and "realign" in lower)
+        )
+        if looks_silent and looks_check:
+            if not replaced:
+                out.append(_SILENT_CORRECTION_HELD)
+                replaced = True
+            continue
+        out.append(item)
+    if not replaced:
+        out.insert(0, _SILENT_CORRECTION_HELD)
     return out
 
 
@@ -885,7 +952,10 @@ def handle_hook(
     if event in {"beforeSubmitPrompt", "UserPromptSubmit"}:
         cycle.observe_user(_prompt_from_payload(payload))
         cycle.save(path)
-        return {}
+        pin = cycle.pin()
+        if not pin:
+            return {}
+        return {"additional_context": pin}
 
     if event == "afterAgentResponse":
         cycle.last_assistant = _prompt_from_payload(payload) or str(payload.get("text") or "")
