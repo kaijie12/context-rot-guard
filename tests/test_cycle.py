@@ -34,6 +34,7 @@ def test_clean_stop_is_silent(tmp_path: Path) -> None:
 def test_new_file_is_not_off_track(tmp_path: Path) -> None:
     cycle = ChatCycle("c2")
     cycle.start_unit("add mission and unit session fields", "fields exist")
+    cycle.observe_user("Open: add the session fields")
     cycle.observe_tool("Write", {"path": "models_unit.py"})
     pin = cycle.pin() or ""
     assert "add mission and unit session fields" in pin
@@ -84,14 +85,18 @@ def test_tool_pin_is_invisible_followup(tmp_path: Path) -> None:
         },
         tmp_path,
     )
-    # mission only: pin may restate mission, no follow-up
+    # mission only / empty Open: no pin, no follow-up
     assert "followup_message" not in subprocess_ok
-    text = subprocess_ok.get("additional_context") or ""
-    assert "keep the goal visible" in text
+    assert subprocess_ok == {}
 
     handle_hook(
         "beforeSubmitPrompt",
         {"conversation_id": "pin1", "prompt": "Current goal: wire the pin"},
+        tmp_path,
+    )
+    handle_hook(
+        "beforeSubmitPrompt",
+        {"conversation_id": "pin1", "prompt": "Open: wire the pin hook"},
         tmp_path,
     )
     pinned = handle_hook(
@@ -100,7 +105,6 @@ def test_tool_pin_is_invisible_followup(tmp_path: Path) -> None:
         tmp_path,
     )
     body = pinned["additional_context"]
-    assert "keep the goal visible" in body
     assert "wire the pin" in body
     assert "followup_message" not in pinned
 
@@ -110,6 +114,7 @@ def test_user_amends_unit(tmp_path: Path) -> None:
     cycle.observe_user("Mission: ship context-guard")
     cycle.start_unit("rename package")
     cycle.observe_user("Next goal: wire prompt ingest instead")
+    cycle.observe_user("Open: wire prompt ingest")
     assert cycle.unit is not None
     assert cycle.unit["goal"] == "wire prompt ingest instead"
     assert any(event["action"] == "goal_amended" for event in cycle.events)
@@ -122,6 +127,8 @@ def test_opening_unit_updates_pin() -> None:
     cycle = ChatCycle()
     cycle.observe_user("Mission: ship context-guard")
     cycle.start_unit("ingest beforeSubmitPrompt", "hook stores the user prompt")
+    assert cycle.pin() is None
+    cycle.observe_user("Open: store the user prompt")
     pin = cycle.pin() or ""
     assert "ingest beforeSubmitPrompt" in pin
     cycle.observe_tool("Write", {"path": "unrelated.py"})
@@ -240,8 +247,7 @@ def test_mission_only_does_not_claim_alignment(tmp_path: Path) -> None:
         {"conversation_id": "m1", "tool_name": "Write", "tool_input": {"path": "x.py"}},
         tmp_path,
     )
-    text = tool.get("additional_context") or ""
-    assert "look at the login bug" in text
+    assert tool == {}  # mission only, no Open → no pin
     stop = handle_hook(
         "stop",
         {"conversation_id": "m1", "status": "completed"},
@@ -297,4 +303,4 @@ def test_cli_unit_start(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
     assert payload["goal"]["goal"] == "ingest beforeSubmitPrompt"
-    assert "ingest beforeSubmitPrompt" in payload["pin"]
+    assert payload.get("pin") in (None, "")

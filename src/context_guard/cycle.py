@@ -512,18 +512,23 @@ class ChatCycle:
         return "correct"
 
     def pin(self) -> str | None:
-        if not self.mission:
+        """Inject the living briefing only while Open has work left.
+
+        Empty Open → no `[context-guard]` pin (almost invisible). `goal show`
+        and `Still the goal` redirects still work.
+        """
+        if not self.mission or not self.goal:
             return None
-        lines = ["[context-guard] Mission: %s" % self.mission]
-        if self.goal:
-            # Full Arc / Held / Rejected / Open so every turn sees the living goal.
-            lines.append(self.show())
-            if self.goal.get("done_means"):
-                lines.append("Done when: %s" % self.goal["done_means"])
-            lines.append("Verdict: %s" % self.verdict())
-            lines.append("Answer only that goal.")
-        else:
-            lines.append("No goal yet.")
+        if not list(self.goal.get("open") or []):
+            return None
+        lines = [
+            "[context-guard] Mission: %s" % self.mission,
+            self.show(),
+        ]
+        if self.goal.get("done_means"):
+            lines.append("Done when: %s" % self.goal["done_means"])
+        lines.append("Verdict: %s" % self.verdict())
+        lines.append("Answer only that goal.")
         return "\n".join(lines)
 
     def goal_words(self) -> set[str]:

@@ -39,6 +39,19 @@ def test_mentioning_slash_goal_inside_a_sentence_does_not_arm() -> None:
     assert cycle.show() == "No goal."
 
 
+def test_pin_only_while_open_has_items() -> None:
+    cycle = _cycle()
+    cycle.start_goal(GOAL, check=CHECK)
+    assert cycle.pin() is None
+    cycle.observe_user("Open: %s" % HOME)
+    pin = cycle.pin() or ""
+    assert "[context-guard]" in pin
+    assert "## Open" in pin
+    assert HOME in pin
+    cycle.goal["open"] = []
+    assert cycle.pin() is None
+
+
 def test_name_goal_and_check_is_visible_and_silent() -> None:
     cycle = _cycle()
     cycle.observe_user("Current goal: %s\nCheck: %s" % (GOAL, CHECK))
@@ -47,9 +60,8 @@ def test_name_goal_and_check_is_visible_and_silent() -> None:
     assert CHECK in shown
     assert cycle.followup("") is None
     assert cycle.followup(ON_GOAL) is None
-    # Naming the goal posts no chat message. Without /goal-loop, on-track is silent.
-    assert cycle.pin()
-    assert "Still the goal" not in (cycle.pin() or "")
+    # Naming the goal posts no chat message. Empty Open → no pin.
+    assert cycle.pin() is None
 
 
 def test_later_details_show_up_without_a_scold() -> None:
@@ -158,12 +170,10 @@ def test_off_goal_verdict_quotes_the_late_details() -> None:
     assert "Still the goal" in note
     assert HOME in note
     assert MARKET in note
-    # Redirect stays slim; the turn pin carries Arc / Rejected / Open.
+    # Redirect stays slim; empty Open → no turn pin.
     assert "## Arc" not in note
     assert "## Open" not in note
-    pin = cycle.pin() or ""
-    assert "## Arc" in pin
-    assert "## Open" in pin
+    assert cycle.pin() is None
     assert cycle.goal is not None
     assert cycle.goal["goal"] == GOAL
     assert HOME in cycle.goal["details"]

@@ -52,8 +52,7 @@ def test_live_chat_story(tmp_path: Path) -> None:
                 cycle.save(chat_path(tmp_path, cid))
             out = handle_hook(hook["event"], hook["payload"], tmp_path, judge=FIXTURE_JUDGE)
             if hook["event"] == "postToolUse" and turn["id"] == "build":
-                pin = out.get("additional_context") or ""
-                assert "add(a, b)" in pin
+                assert "additional_context" not in out  # empty Open → no pin
             if hook["event"] == "stop":
                 if "followup_contains" in expect:
                     note = out.get("followup_message") or ""
@@ -96,12 +95,11 @@ def test_before_submit_prompt_hook_script_arms_unit(tmp_path: Path) -> None:
     # Isolate sidecar under tmp by using --root via python module (script uses repo root).
     # Call the library path the script wraps:
     out = handle_hook("beforeSubmitPrompt", payload, tmp_path)
-    pin = out.get("additional_context") or ""
-    assert "## Arc" in pin
-    assert "wire prompt ingest" in pin
+    assert out == {}  # empty Open → no pin
     cycle = ChatCycle.load(chat_path(tmp_path, "hook-arm"), "hook-arm")
     assert cycle.unit is not None
     assert "wire prompt ingest" in cycle.unit["goal"]
+    assert "## Arc" in cycle.show()
 
 
 def test_verify_script_passes() -> None:

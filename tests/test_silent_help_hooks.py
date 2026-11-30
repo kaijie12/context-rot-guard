@@ -36,18 +36,14 @@ def test_hook_slash_goal_detail_check_and_stop_are_silent(tmp_path: Path) -> Non
         judge=judge,
         extractor=extractor,
     )
-    armed_pin = armed.get("additional_context") or ""
     assert "followup_message" not in armed
-    assert "## Arc" in armed_pin
-    assert "## Held now" in armed_pin
-    assert "## Rejected / cancelled" in armed_pin
-    assert "## Open" in armed_pin
-    assert GOAL in armed_pin
+    assert "additional_context" not in armed  # empty Open → no pin
 
     cycle = ChatCycle.load(chat_path(tmp_path, CID), CID)
     shown = cycle.show()
     assert GOAL in shown
     assert CHECK in shown
+    assert "## Arc" in shown
 
     detail = handle_hook(
         "beforeSubmitPrompt",
@@ -59,10 +55,8 @@ def test_hook_slash_goal_detail_check_and_stop_are_silent(tmp_path: Path) -> Non
         judge=judge,
         extractor=extractor,
     )
-    detail_pin = detail.get("additional_context") or ""
     assert "followup_message" not in detail
-    assert "## Arc" in detail_pin
-    assert HOME in detail_pin
+    assert "additional_context" not in detail
     cycle = ChatCycle.load(chat_path(tmp_path, CID), CID)
     assert HOME in cycle.show()
 
@@ -79,9 +73,7 @@ def test_hook_slash_goal_detail_check_and_stop_are_silent(tmp_path: Path) -> Non
         extractor=extractor,
     )
     assert "followup_message" not in pin
-    assert "## Arc" in (pin.get("additional_context") or "")
-    assert GOAL in (pin.get("additional_context") or "")
-    assert HOME in (pin.get("additional_context") or "")
+    assert pin == {}
 
     handle_hook(
         "afterAgentResponse",

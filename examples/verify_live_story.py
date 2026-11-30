@@ -179,8 +179,8 @@ def assert_behavior(tmp: Path, fixture: dict) -> int:
         work,
     )
     text = (pin.get("additional_context") or "") + json.dumps(stop)
-    if "look at the login bug" not in (pin.get("additional_context") or ""):
-        return fail("mission-only should pin mission")
+    if pin.get("additional_context"):
+        return fail("mission-only / empty Open should not pin, got %s" % pin)
     if stop != {} or "no drift" in text.lower() or "aligned" in text.lower():
         return fail("mission-only must not claim alignment: %s" % text)
 

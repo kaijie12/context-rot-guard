@@ -86,7 +86,6 @@
       "check": {"exit_code": 0, "output": "passed"},
       "expect": {
         "stop": {},
-        "pin_contains": "add(a, b)",
         "product": "Quiet stop."
       }
     },

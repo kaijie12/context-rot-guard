@@ -31,7 +31,7 @@ Check: pytest tests/test_invoice.py -q
 | **Rejected / cancelled** | Dropped or cancelled work |
 | **Open** | Still unfinished — this is what the loop drives |
 
-Empty section headers are intentional from the first `/goal`. Every turn the pin injects this briefing into model context; `Still the goal` redirects stay slim (goal + Held only).
+Empty section headers are intentional from the first `/goal`. While Open has items, the pin injects this briefing into model context; when Open is empty the pin stays off (almost invisible). `goal show` and slim `Still the goal` redirects still work.
 
 ## Guard + loop in one picture
 

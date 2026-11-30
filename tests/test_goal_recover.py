@@ -136,13 +136,12 @@ def test_hook_recover_then_green_stop_is_silent(tmp_path: Path) -> None:
         judge=ScriptedJudge("on_goal"),
         bootstrap=boot,
     )
-    pin = out.get("additional_context") or ""
-    assert "## Arc" in pin
-    assert GOAL in pin
+    assert out == {}  # recovered Held only, empty Open → no pin
     shown = ChatCycle.load(path, cid).show()
     assert GOAL in shown
     assert HOME in shown
     assert MARKET in shown
+    assert "## Arc" in shown
 
     handle_hook(
         "afterAgentResponse",
@@ -258,11 +257,8 @@ def test_fresh_goal_show_uses_briefing_sections() -> None:
     assert "## Rejected / cancelled" in shown
     assert "## Open" in shown
     assert "- %s" % HOME in shown
-    # Pin carries the same briefing every turn.
-    pin = cycle.pin() or ""
-    assert "## Arc" in pin
-    assert "## Held now" in pin
-    assert HOME in pin
+    # Empty Open → no pin; goal show still has the briefing.
+    assert cycle.pin() is None
 
 
 def test_unarmed_followup_stays_silent_when_briefing_sections_exist() -> None:
